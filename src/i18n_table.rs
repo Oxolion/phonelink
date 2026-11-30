@@ -225,6 +225,7 @@ fn tbl(fr: &str) -> Option<[&'static str; 5]> {
     "Réduire dans la barre système au lieu de quitter (bouton X)" => ["Minimize to the system tray instead of quitting (X button)","Minimizar en la bandeja del sistema en lugar de salir (botón X)","In den Infobereich minimieren statt beenden (X-Schaltfläche)","Riduci nell'area di notifica invece di uscire (pulsante X)","Minimizar na bandeja do sistema em vez de sair (botão X)"],
     "Quitter PhoneLink" => ["Quit PhoneLink","Salir de PhoneLink","PhoneLink beenden","Esci da PhoneLink","Sair do PhoneLink"],
     "Afficher PhoneLink" => ["Show PhoneLink","Mostrar PhoneLink","PhoneLink anzeigen","Mostra PhoneLink","Mostrar o PhoneLink"],
+    "Démarrer réduit dans la barre système (sans ouvrir la fenêtre)" => ["Start minimized to the system tray (without opening the window)","Iniciar minimizado en la bandeja del sistema (sin abrir la ventana)","Minimiert im Infobereich starten (ohne das Fenster zu öffnen)","Avvia ridotto a icona nell'area di notifica (senza aprire la finestra)","Iniciar minimizado na bandeja do sistema (sem abrir a janela)"],
 
     // ---- son des notifications
     "Son des notifications" => ["Notification sound","Sonido de notificaciones","Benachrichtigungston","Suono delle notifiche","Som das notificações"],

@@ -75,6 +75,8 @@ pub struct PhoneApp {
     #[cfg(windows)]
     tray: Option<tray_icon::TrayIcon>,
     hidden: bool,
+    // demarrage silencieux : masquer la fenetre apres quelques images (eframe l'affiche d'abord)
+    hide_countdown: u8,
 }
 
 fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -103,46 +105,11 @@ fn num_key(n: &str) -> String {
     d[d.len().saturating_sub(8)..].to_string()
 }
 
-/// Icone 32x32 (RGBA) pour la barre systeme : telephone blanc sur carre bleu arrondi.
-#[cfg(windows)]
-fn tray_rgba() -> (Vec<u8>, u32, u32) {
-    let s = 32usize;
-    let mut px = vec![0u8; s * s * 4];
-    // Point dans un rectangle arrondi [0,w]x[0,h] de rayon r.
-    let inside = |x: f32, y: f32, w: f32, h: f32, r: f32| -> bool {
-        let cx = x.clamp(r, w - r);
-        let cy = y.clamp(r, h - r);
-        ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() <= r + 0.5
-    };
-    let put = |px: &mut [u8], xx: usize, yy: usize, c: (u8, u8, u8)| {
-        let i = (yy * s + xx) * 4;
-        px[i] = c.0;
-        px[i + 1] = c.1;
-        px[i + 2] = c.2;
-        px[i + 3] = 255;
-    };
-    let (pw, ph) = (12.0f32, 20.0f32);
-    let (ox, oy) = ((s as f32 - pw) / 2.0, (s as f32 - ph) / 2.0);
-    for yy in 0..s {
-        for xx in 0..s {
-            let (x, y) = (xx as f32 + 0.5, yy as f32 + 0.5);
-            if inside(x, y, s as f32, s as f32, 6.0) {
-                put(&mut px, xx, yy, (92, 140, 255)); // bleu accent
-            }
-            let (lx, ly) = (x - ox, y - oy);
-            if lx >= 0.0 && ly >= 0.0 && lx <= pw && ly <= ph && inside(lx, ly, pw, ph, 2.5) {
-                put(&mut px, xx, yy, (255, 255, 255)); // corps du telephone
-            }
-        }
-    }
-    (px, s as u32, s as u32)
-}
-
 /// Cree l'icone de la barre systeme avec un menu (Afficher / Quitter).
 #[cfg(windows)]
 fn build_tray() -> Option<tray_icon::TrayIcon> {
     use tray_icon::menu::{Menu, MenuItem};
-    let (rgba, w, h) = tray_rgba();
+    let (rgba, w, h) = crate::icon::rgba(32);
     let icon = tray_icon::Icon::from_rgba(rgba, w, h).ok()?;
     let menu = Menu::new();
     let show = MenuItem::with_id("show", i18n::t("Afficher PhoneLink"), true, None);
@@ -159,7 +126,7 @@ fn build_tray() -> Option<tray_icon::TrayIcon> {
 }
 
 impl PhoneApp {
-    pub fn new(cfg: Arc<Mutex<Config>>, state: SharedState, tx: UnboundedSender<Command>) -> Self {
+    pub fn new(cfg: Arc<Mutex<Config>>, state: SharedState, tx: UnboundedSender<Command>, start_hidden: bool) -> Self {
         let name_input = lk(&cfg).device_name.clone();
         let _ = tx.send(Command::Discover);
         Self {
@@ -193,6 +160,7 @@ impl PhoneApp {
             #[cfg(windows)]
             tray: None,
             hidden: false,
+            hide_countdown: if start_hidden { 3 } else { 0 },
         }
     }
 
@@ -500,6 +468,19 @@ impl eframe::App for PhoneApp {
     // c'est ici qu'on surveille l'icone pour rouvrir ou quitter.
     #[cfg(windows)]
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Demarrage silencieux : eframe affiche d'abord la fenetre, on la masque apres quelques images.
+        if self.hide_countdown > 0 {
+            self.hide_countdown -= 1;
+            ctx.request_repaint();
+            if self.hide_countdown == 0 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                self.hidden = true;
+            }
+        }
+        // Fenetre masquee : on cree l'icone de la barre systeme.
+        if self.hidden && self.tray.is_none() {
+            self.tray = build_tray();
+        }
         if self.tray.is_some() {
             while let Ok(ev) = tray_icon::menu::MenuEvent::receiver().try_recv() {
                 if ev.id == "quit" {
@@ -519,9 +500,10 @@ impl eframe::App for PhoneApp {
                     self.show_window(ctx);
                 }
             }
-            if self.hidden {
-                ctx.request_repaint_after(Duration::from_millis(200));
-            }
+        }
+        // Tant que la fenetre est masquee, on continue a etre appele pour reagir aux clics.
+        if self.hidden {
+            ctx.request_repaint_after(Duration::from_millis(200));
         }
     }
 
@@ -2071,6 +2053,7 @@ impl PhoneApp {
                     }
                 }
                 ui.label(theme::muted("PhoneLink se lance avec Windows et reste prêt à se connecter au téléphone.").size(12.5));
+                changed |= ui.checkbox(&mut c.start_hidden, t("Démarrer réduit dans la barre système (sans ouvrir la fenêtre)")).changed();
                 ui.add_space(8.0);
                 changed |= ui.checkbox(&mut c.minimize_on_close, t("Réduire dans la barre système au lieu de quitter (bouton X)")).changed();
                 if c.minimize_on_close {

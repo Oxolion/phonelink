@@ -82,6 +82,8 @@ pub struct Config {
     pub language: String,
     /// Le bouton X reduit la fenetre au lieu de quitter l'application.
     pub minimize_on_close: bool,
+    /// Demarrer directement reduit dans la barre systeme (sans ouvrir la fenetre).
+    pub start_hidden: bool,
 }
 
 fn default_reject_messages() -> Vec<String> {
@@ -115,6 +117,7 @@ impl Default for Config {
             reject_messages: default_reject_messages(),
             language: String::new(),
             minimize_on_close: false,
+            start_hidden: false,
         }
     }
 }

@@ -10,6 +10,7 @@ mod audio;
 mod config;
 mod http;
 mod i18n;
+mod icon;
 mod net;
 mod protocol;
 mod screen;
@@ -44,7 +45,12 @@ fn ensure_start_menu_shortcut() {
     let lnk = std::path::Path::new(&appdata)
         .join(r"Microsoft\Windows\Start Menu\Programs")
         .join("PhoneLink.lnk");
-    if lnk.exists() {
+    // Ecrit l'icone PhoneLink utilisee par le raccourci (et donc par les notifications).
+    let ico = config::data_dir().join("PhoneLink.ico");
+    let _ = std::fs::write(&ico, icon::ico_bytes(64));
+    // Recree le raccourci s'il manque, ou une fois pour lui ajouter l'icone (marqueur de version).
+    let marker = config::data_dir().join("shortcut_v2");
+    if lnk.exists() && marker.exists() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else { return };
@@ -52,7 +58,7 @@ fn ensure_start_menu_shortcut() {
     if std::fs::write(&ps, MAKE_SHORTCUT_PS1).is_err() {
         return;
     }
-    let _ = std::process::Command::new("powershell")
+    let status = std::process::Command::new("powershell")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -66,15 +72,20 @@ fn ensure_start_menu_shortcut() {
             &exe.to_string_lossy(),
             "-AppId",
             state::APP_ID,
+            "-Icon",
+            &ico.to_string_lossy(),
         ])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output();
     let _ = std::fs::remove_file(&ps);
+    if status.map(|o| o.status.success()).unwrap_or(false) {
+        let _ = std::fs::write(&marker, "");
+    }
 }
 
 /// Script PowerShell : cree un raccourci et y inscrit l'AppUserModelID (methode eprouvee, type BurntToast).
 #[cfg(windows)]
-const MAKE_SHORTCUT_PS1: &str = r#"param([string]$Lnk,[string]$Exe,[string]$AppId)
+const MAKE_SHORTCUT_PS1: &str = r#"param([string]$Lnk,[string]$Exe,[string]$AppId,[string]$Icon)
 $ErrorActionPreference='Stop'
 $def = @'
 using System;
@@ -121,9 +132,10 @@ namespace PL {
     void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f);
   }
   public static class M {
-    public static void Make(string lnk, string exe, string appId) {
+    public static void Make(string lnk, string exe, string appId, string icon) {
       IShellLinkW link = (IShellLinkW)(new CShellLink());
       link.SetPath(exe);
+      if (!string.IsNullOrEmpty(icon)) link.SetIconLocation(icon, 0);
       IPropertyStore store = (IPropertyStore)link;
       var key = new PropertyKey { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
       store.SetValue(ref key, new PropVariant(appId));
@@ -134,7 +146,7 @@ namespace PL {
 }
 '@
 Add-Type -TypeDefinition $def -Language CSharp
-[PL.M]::Make($Lnk, $Exe, $AppId)
+[PL.M]::Make($Lnk, $Exe, $AppId, $Icon)
 "#;
 
 fn main() -> eframe::Result<()> {
@@ -181,11 +193,18 @@ fn main() -> eframe::Result<()> {
             .expect("thread reseau");
     }
 
+    let start_hidden = lk(&cfg).start_hidden;
+    let (ico_rgba, ico_w, ico_h) = icon::rgba(64);
+    let app_icon = egui::IconData { rgba: ico_rgba, width: ico_w, height: ico_h };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PhoneLink")
+            .with_app_id("PhoneLink")
+            .with_icon(app_icon)
             .with_inner_size([1120.0, 740.0])
-            .with_min_inner_size([820.0, 520.0]),
+            .with_min_inner_size([820.0, 520.0])
+            .with_visible(!start_hidden),
         ..Default::default()
     };
 
@@ -195,7 +214,16 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             theme::install(&cc.egui_ctx);
             state::set_repaint_ctx(cc.egui_ctx.clone());
-            Ok(Box::new(ui::PhoneApp::new(cfg, shared, cmd_tx)))
+            // Demarrage silencieux : la fenetre reste masquee, il faut relancer les passes de logique
+            // pour que l'icone de la barre systeme reagisse aux clics.
+            if start_hidden {
+                cc.egui_ctx.request_repaint();
+            }
+            Ok(Box::new(ui::PhoneApp::new(cfg, shared, cmd_tx, start_hidden)))
         }),
     )
+}
+
+fn lk<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
