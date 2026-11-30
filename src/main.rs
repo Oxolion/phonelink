@@ -35,10 +35,115 @@ fn register_app_id() {
     }
 }
 
+/// Windows n'affiche les notifications d'une application de bureau que si elle possede un
+/// raccourci dans le menu Demarrer portant son AppUserModelID. On le cree au premier lancement.
+#[cfg(windows)]
+fn ensure_start_menu_shortcut() {
+    use std::os::windows::process::CommandExt;
+    let Some(appdata) = std::env::var_os("APPDATA") else { return };
+    let lnk = std::path::Path::new(&appdata)
+        .join(r"Microsoft\Windows\Start Menu\Programs")
+        .join("PhoneLink.lnk");
+    if lnk.exists() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let ps = config::data_dir().join("make_shortcut.ps1");
+    if std::fs::write(&ps, MAKE_SHORTCUT_PS1).is_err() {
+        return;
+    }
+    let _ = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            &ps.to_string_lossy(),
+            "-Lnk",
+            &lnk.to_string_lossy(),
+            "-Exe",
+            &exe.to_string_lossy(),
+            "-AppId",
+            state::APP_ID,
+        ])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output();
+    let _ = std::fs::remove_file(&ps);
+}
+
+/// Script PowerShell : cree un raccourci et y inscrit l'AppUserModelID (methode eprouvee, type BurntToast).
+#[cfg(windows)]
+const MAKE_SHORTCUT_PS1: &str = r#"param([string]$Lnk,[string]$Exe,[string]$AppId)
+$ErrorActionPreference='Stop'
+$def = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace PL {
+  [ComImport, Guid("00021401-0000-0000-C000-000000000046")] public class CShellLink {}
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+  public interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int c, IntPtr fd, uint fl);
+    void GetIDList(out IntPtr ppidl); void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder n, int c);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string n);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder d, int c);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string d);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder a, int c);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string a);
+    void GetHotkey(out short h); void SetHotkey(short h);
+    void GetShowCmd(out int c); void SetShowCmd(int c);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder i, int c, out int idx);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string i, int idx);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string r, uint res);
+    void Resolve(IntPtr hwnd, uint fl);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string f);
+  }
+  [StructLayout(LayoutKind.Sequential, Pack=4)] public struct PropertyKey { public Guid fmtid; public int pid; }
+  [StructLayout(LayoutKind.Sequential)] public class PropVariant {
+    ushort vt; ushort r1; ushort r2; ushort r3; IntPtr p; IntPtr p2;
+    public PropVariant(string v) { vt = 31; p = Marshal.StringToCoTaskMemUni(v); }
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")]
+  public interface IPropertyStore {
+    void GetCount(out uint c); void GetAt(uint i, out PropertyKey k);
+    void GetValue(ref PropertyKey k, [Out] PropVariant pv);
+    void SetValue(ref PropertyKey k, [In] PropVariant pv);
+    void Commit();
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")]
+  public interface IPersistFile {
+    void GetClassID(out Guid c); [PreserveSig] int IsDirty();
+    void Load([MarshalAs(UnmanagedType.LPWStr)] string f, int m);
+    void Save([MarshalAs(UnmanagedType.LPWStr)] string f, [MarshalAs(UnmanagedType.Bool)] bool remember);
+    void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string f);
+    void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string f);
+  }
+  public static class M {
+    public static void Make(string lnk, string exe, string appId) {
+      IShellLinkW link = (IShellLinkW)(new CShellLink());
+      link.SetPath(exe);
+      IPropertyStore store = (IPropertyStore)link;
+      var key = new PropertyKey { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+      store.SetValue(ref key, new PropVariant(appId));
+      store.Commit();
+      ((IPersistFile)link).Save(lnk, true);
+    }
+  }
+}
+'@
+Add-Type -TypeDefinition $def -Language CSharp
+[PL.M]::Make($Lnk, $Exe, $AppId)
+"#;
+
 fn main() -> eframe::Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     #[cfg(windows)]
-    register_app_id();
+    {
+        register_app_id();
+        ensure_start_menu_shortcut();
+    }
 
     let mut cfg = config::Config::load();
     // Langue : choix manuel, sinon langue de Windows.
