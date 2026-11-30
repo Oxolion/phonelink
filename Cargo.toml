@@ -3,6 +3,7 @@ name = "phonelink"
 version = "0.1.0"
 edition = "2021"
 description = "Couplage telephone Android <-> PC : notifications, SMS, appels, miroir d'ecran"
+license = "MIT"
 
 [dependencies]
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu_no_default_features"] }
