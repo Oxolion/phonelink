@@ -219,13 +219,17 @@ pub fn lock(s: &SharedState) -> MutexGuard<'_, Shared> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Notification Windows (toast), non bloquante.
+/// AppUserModelID de PhoneLink : sans lui, Windows attribue le toast a PowerShell.
+/// Windows affiche cette chaine comme nom de l'application dans la notification.
+pub const APP_ID: &str = "PhoneLink";
+
+/// Notification Windows (toast native), non bloquante.
 pub fn toast(title: String, body: String) {
     std::thread::spawn(move || {
-        let _ = notify_rust::Notification::new()
-            .summary(&title)
-            .body(&body)
-            .appname("PhoneLink")
-            .show();
+        let mut n = notify_rust::Notification::new();
+        n.summary(&title).body(&body).appname("PhoneLink");
+        #[cfg(windows)]
+        n.app_id(APP_ID);
+        let _ = n.show();
     });
 }

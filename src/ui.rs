@@ -69,6 +69,8 @@ pub struct PhoneApp {
     msg_search: String,
     contact_sel: Option<String>,
     photos: HashMap<String, Option<egui::TextureHandle>>,
+    // vrai quand l'utilisateur demande explicitement a quitter (bouton Quitter)
+    quitting: bool,
 }
 
 fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -128,6 +130,7 @@ impl PhoneApp {
             msg_search: String::new(),
             contact_sel: None,
             photos: HashMap::new(),
+            quitting: false,
         }
     }
 
@@ -407,6 +410,14 @@ fn emoji_picker(ui: &mut Ui, target: &mut String) {
 impl eframe::App for PhoneApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_secs(1));
+
+        // Bouton X : selon le reglage, reduire la fenetre au lieu de quitter.
+        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.quitting {
+            if lk(&self.cfg).minimize_on_close {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+        }
 
         let (devices, active_call, notif_count) = {
             let st = state::lock(&self.state);
@@ -1939,6 +1950,16 @@ impl PhoneApp {
                     }
                 }
                 ui.label(theme::muted("PhoneLink se lance avec Windows et reste prêt à se connecter au téléphone.").size(12.5));
+                ui.add_space(8.0);
+                changed |= ui.checkbox(&mut c.minimize_on_close, t("Réduire la fenêtre au lieu de quitter (bouton X)")).changed();
+                if c.minimize_on_close {
+                    ui.label(theme::muted("Le bouton X réduit PhoneLink ; il reste actif en arrière-plan.").size(12.5));
+                    ui.add_space(4.0);
+                    if theme::button(ui, ic::CLOSE, "Quitter PhoneLink", Kind::Secondary).clicked() {
+                        self.quitting = true;
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
             });
             ui.add_space(12.0);
 

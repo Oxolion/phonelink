@@ -80,6 +80,8 @@ pub struct Config {
     pub reject_messages: Vec<String>,
     /// Code langue ("fr", "en"...) ou vide = langue de Windows.
     pub language: String,
+    /// Le bouton X reduit la fenetre au lieu de quitter l'application.
+    pub minimize_on_close: bool,
 }
 
 fn default_reject_messages() -> Vec<String> {
@@ -112,6 +114,7 @@ impl Default for Config {
             notify_sound_path: String::new(),
             reject_messages: default_reject_messages(),
             language: String::new(),
+            minimize_on_close: false,
         }
     }
 }

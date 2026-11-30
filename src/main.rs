@@ -21,8 +21,24 @@ mod ui;
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
+/// Associe le processus a l'AppUserModelID "PhoneLink" : Windows affiche alors les
+/// notifications au nom de "PhoneLink" (et non PowerShell) et regroupe la fenetre sous ce nom.
+#[cfg(windows)]
+fn register_app_id() {
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+    }
+    let id: Vec<u16> = state::APP_ID.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let _ = SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
+    #[cfg(windows)]
+    register_app_id();
 
     let mut cfg = config::Config::load();
     // Langue : choix manuel, sinon langue de Windows.
