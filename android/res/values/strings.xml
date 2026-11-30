@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">Permet de piloter le téléphone avec la souris et le clavier du PC pendant l\'affichage de l\'écran dans PhoneLink. Aucune donnée n\'est lue ni envoyée en dehors de cet usage.</string>
+</resources>

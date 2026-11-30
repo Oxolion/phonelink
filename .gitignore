@@ -1,0 +1,24 @@
+# Rust build output
+/target
+
+# Built binaries and packages (produced by build.ps1)
+/PhoneLink.exe
+*.exe
+PhoneLink-compagnon.apk
+PhoneLink-compagnon.apk.idsig
+PhoneLink-compagnon.version
+
+# Android build output
+/android/build
+
+# Android signing key - keep private, never publish.
+# A new key is generated on first build if this file is missing.
+/android/phonelink.keystore
+*.keystore
+
+# Bundled third-party tool (scrcpy) - download separately if needed.
+/scrcpy
+
+# OS / editor noise
+Thumbs.db
+.DS_Store
