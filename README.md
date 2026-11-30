@@ -8,6 +8,8 @@ online service: everything runs directly over your Wi-Fi, encrypted (TLS).
 
 **[Download the latest APK](https://github.com/Oxolion/phonelink/releases/latest/download/PhoneLink-compagnon.apk)** (phone companion app) &middot; [all releases](https://github.com/Oxolion/phonelink/releases)
 
+![PhoneLink on the PC](docs/screenshot.png)
+
 ## Features
 
 | Feature | On the phone |
