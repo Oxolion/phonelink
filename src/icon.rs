@@ -47,49 +47,31 @@ pub fn rgba(s: usize) -> (Vec<u8>, u32, u32) {
     (px, s as u32, s as u32)
 }
 
-/// Encode l'icone en fichier .ico (bitmap 32 bits BGRA, sans dependance externe).
-/// Sert au raccourci du menu Demarrer et donc a l'icone des notifications.
-pub fn ico_bytes(s: usize) -> Vec<u8> {
-    let (px, w, h) = rgba(s);
-    let (w, h) = (w as usize, h as usize);
-    let xor_len = w * h * 4;
-    let and_row = w.div_ceil(32) * 4; // octets par ligne du masque AND (aligne sur 32 bits)
-    let and_len = and_row * h;
-    let img_len = 40 + xor_len + and_len;
-    let mut out: Vec<u8> = Vec::with_capacity(22 + img_len);
-    // ICONDIR
-    out.extend_from_slice(&[0, 0, 1, 0, 1, 0]);
-    // ICONDIRENTRY
-    out.push(if w >= 256 { 0 } else { w as u8 });
-    out.push(if h >= 256 { 0 } else { h as u8 });
-    out.extend_from_slice(&[0, 0]); // colorCount, reserved
-    out.extend_from_slice(&1u16.to_le_bytes()); // planes
-    out.extend_from_slice(&32u16.to_le_bytes()); // bitCount
-    out.extend_from_slice(&(img_len as u32).to_le_bytes());
-    out.extend_from_slice(&22u32.to_le_bytes()); // offset
-    // BITMAPINFOHEADER
-    out.extend_from_slice(&40u32.to_le_bytes());
-    out.extend_from_slice(&(w as i32).to_le_bytes());
-    out.extend_from_slice(&((2 * h) as i32).to_le_bytes()); // hauteur = XOR + AND
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&32u16.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes()); // compression BI_RGB
-    out.extend_from_slice(&0u32.to_le_bytes()); // sizeImage
-    out.extend_from_slice(&0i32.to_le_bytes());
-    out.extend_from_slice(&0i32.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    out.extend_from_slice(&0u32.to_le_bytes());
-    // Pixels XOR : BGRA, lignes de bas en haut.
-    for row in (0..h).rev() {
-        for col in 0..w {
-            let i = (row * w + col) * 4;
-            out.push(px[i + 2]); // B
-            out.push(px[i + 1]); // G
-            out.push(px[i]); // R
-            out.push(px[i + 3]); // A
+/// Tailles incluses dans le fichier .ico (barre des taches, notifications, Explorateur).
+pub const ICO_SIZES: &[u32] = &[16, 24, 32, 48, 64, 128, 256];
+
+/// Encode l'icone en fichier .ico multi-tailles valide (via le crate `ico`).
+/// Sert a l'executable, au raccourci du menu Demarrer et donc aux notifications.
+pub fn ico_bytes() -> Vec<u8> {
+    let mut dir = ico::IconDir::new(ico::ResourceType::Icon);
+    for &s in ICO_SIZES {
+        let (px, w, h) = rgba(s as usize);
+        let image = ico::IconImage::from_rgba_data(w, h, px);
+        if let Ok(entry) = ico::IconDirEntry::encode(&image) {
+            dir.add_entry(entry);
         }
     }
-    // Masque AND : tout a zero (transparence geree par l'alpha).
-    out.extend(std::iter::repeat(0u8).take(and_len));
+    let mut out = Vec::new();
+    let _ = dir.write(&mut out);
     out
+}
+
+/// Encode l'icone en PNG (pour l'IconUri des notifications Windows).
+pub fn png_bytes(s: usize) -> Vec<u8> {
+    use image::ImageEncoder;
+    let (rgba, w, h) = rgba(s);
+    let mut out = std::io::Cursor::new(Vec::new());
+    let enc = image::codecs::png::PngEncoder::new(&mut out);
+    let _ = enc.write_image(&rgba, w, h, image::ExtendedColorType::Rgba8);
+    out.into_inner()
 }

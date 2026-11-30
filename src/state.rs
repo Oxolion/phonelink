@@ -219,9 +219,10 @@ pub fn lock(s: &SharedState) -> MutexGuard<'_, Shared> {
     s.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// AppUserModelID de PhoneLink : sans lui, Windows attribue le toast a PowerShell.
-/// Windows affiche cette chaine comme nom de l'application dans la notification.
-pub const APP_ID: &str = "PhoneLink";
+/// AppUserModelID de PhoneLink. Le nom et l'icone affiches viennent du raccourci
+/// "PhoneLink.lnk" associe a cet identifiant (cf. main::ensure_start_menu_shortcut).
+/// Un identifiant neuf evite le cache d'icone de Windows lie a l'ancien.
+pub const APP_ID: &str = "PhoneLink.App";
 
 /// Notification Windows (toast native), non bloquante.
 pub fn toast(title: String, body: String) {

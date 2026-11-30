@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 /// notifications au nom de "PhoneLink" (et non PowerShell) et regroupe la fenetre sous ce nom.
 #[cfg(windows)]
 fn register_app_id() {
+    use std::os::windows::process::CommandExt;
     #[link(name = "shell32")]
     extern "system" {
         fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
@@ -34,6 +35,19 @@ fn register_app_id() {
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(id.as_ptr());
     }
+    // Enregistre le nom et l'icone affiches par les notifications pour cet AppUserModelID.
+    let png = config::data_dir().join("PhoneLink.png");
+    let _ = std::fs::write(&png, icon::png_bytes(64));
+    let key = format!(r"HKCU\Software\Classes\AppUserModelId\{}", state::APP_ID);
+    let reg = |args: &[&str]| {
+        let _ = std::process::Command::new("reg")
+            .args(args)
+            .creation_flags(0x0800_0000)
+            .output();
+    };
+    reg(&["add", &key, "/v", "DisplayName", "/t", "REG_SZ", "/d", "PhoneLink", "/f"]);
+    reg(&["add", &key, "/v", "IconUri", "/t", "REG_SZ", "/d", &png.to_string_lossy(), "/f"]);
+    reg(&["add", &key, "/v", "IconBackgroundColor", "/t", "REG_SZ", "/d", "FF5C8CFF", "/f"]);
 }
 
 /// Windows n'affiche les notifications d'une application de bureau que si elle possede un
@@ -47,9 +61,9 @@ fn ensure_start_menu_shortcut() {
         .join("PhoneLink.lnk");
     // Ecrit l'icone PhoneLink utilisee par le raccourci (et donc par les notifications).
     let ico = config::data_dir().join("PhoneLink.ico");
-    let _ = std::fs::write(&ico, icon::ico_bytes(64));
+    let _ = std::fs::write(&ico, icon::ico_bytes());
     // Recree le raccourci s'il manque, ou une fois pour lui ajouter l'icone (marqueur de version).
-    let marker = config::data_dir().join("shortcut_v2");
+    let marker = config::data_dir().join("shortcut_v4");
     if lnk.exists() && marker.exists() {
         return;
     }
@@ -200,7 +214,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PhoneLink")
-            .with_app_id("PhoneLink")
+            .with_app_id(state::APP_ID)
             .with_icon(app_icon)
             .with_inner_size([1120.0, 740.0])
             .with_min_inner_size([820.0, 520.0])
