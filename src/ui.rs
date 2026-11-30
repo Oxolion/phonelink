@@ -71,6 +71,10 @@ pub struct PhoneApp {
     photos: HashMap<String, Option<egui::TextureHandle>>,
     // vrai quand l'utilisateur demande explicitement a quitter (bouton Quitter)
     quitting: bool,
+    // barre systeme : icone presente uniquement quand la fenetre est masquee
+    #[cfg(windows)]
+    tray: Option<tray_icon::TrayIcon>,
+    hidden: bool,
 }
 
 fn lk<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -97,6 +101,61 @@ fn fmt_time(t: &chrono::DateTime<Local>) -> String {
 fn num_key(n: &str) -> String {
     let d: String = n.chars().filter(|c| c.is_ascii_digit()).collect();
     d[d.len().saturating_sub(8)..].to_string()
+}
+
+/// Icone 32x32 (RGBA) pour la barre systeme : telephone blanc sur carre bleu arrondi.
+#[cfg(windows)]
+fn tray_rgba() -> (Vec<u8>, u32, u32) {
+    let s = 32usize;
+    let mut px = vec![0u8; s * s * 4];
+    // Point dans un rectangle arrondi [0,w]x[0,h] de rayon r.
+    let inside = |x: f32, y: f32, w: f32, h: f32, r: f32| -> bool {
+        let cx = x.clamp(r, w - r);
+        let cy = y.clamp(r, h - r);
+        ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() <= r + 0.5
+    };
+    let put = |px: &mut [u8], xx: usize, yy: usize, c: (u8, u8, u8)| {
+        let i = (yy * s + xx) * 4;
+        px[i] = c.0;
+        px[i + 1] = c.1;
+        px[i + 2] = c.2;
+        px[i + 3] = 255;
+    };
+    let (pw, ph) = (12.0f32, 20.0f32);
+    let (ox, oy) = ((s as f32 - pw) / 2.0, (s as f32 - ph) / 2.0);
+    for yy in 0..s {
+        for xx in 0..s {
+            let (x, y) = (xx as f32 + 0.5, yy as f32 + 0.5);
+            if inside(x, y, s as f32, s as f32, 6.0) {
+                put(&mut px, xx, yy, (92, 140, 255)); // bleu accent
+            }
+            let (lx, ly) = (x - ox, y - oy);
+            if lx >= 0.0 && ly >= 0.0 && lx <= pw && ly <= ph && inside(lx, ly, pw, ph, 2.5) {
+                put(&mut px, xx, yy, (255, 255, 255)); // corps du telephone
+            }
+        }
+    }
+    (px, s as u32, s as u32)
+}
+
+/// Cree l'icone de la barre systeme avec un menu (Afficher / Quitter).
+#[cfg(windows)]
+fn build_tray() -> Option<tray_icon::TrayIcon> {
+    use tray_icon::menu::{Menu, MenuItem};
+    let (rgba, w, h) = tray_rgba();
+    let icon = tray_icon::Icon::from_rgba(rgba, w, h).ok()?;
+    let menu = Menu::new();
+    let show = MenuItem::with_id("show", i18n::t("Afficher PhoneLink"), true, None);
+    let quit = MenuItem::with_id("quit", i18n::t("Quitter PhoneLink"), true, None);
+    menu.append(&show).ok()?;
+    menu.append(&quit).ok()?;
+    tray_icon::TrayIconBuilder::new()
+        .with_tooltip("PhoneLink")
+        .with_icon(icon)
+        .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
+        .build()
+        .ok()
 }
 
 impl PhoneApp {
@@ -131,7 +190,36 @@ impl PhoneApp {
             contact_sel: None,
             photos: HashMap::new(),
             quitting: false,
+            #[cfg(windows)]
+            tray: None,
+            hidden: false,
         }
+    }
+
+    /// Masque la fenetre dans la barre systeme (icone cliquable), au lieu de quitter.
+    #[cfg(windows)]
+    fn hide_to_tray(&mut self, ctx: &egui::Context) {
+        if self.tray.is_none() {
+            self.tray = build_tray();
+        }
+        if self.tray.is_some() {
+            self.hidden = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            ctx.request_repaint_after(Duration::from_millis(200));
+        } else {
+            // Si la barre systeme echoue, on se rabat sur une simple reduction.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+    }
+
+    /// Restaure la fenetre et retire l'icone de la barre systeme.
+    #[cfg(windows)]
+    fn show_window(&mut self, ctx: &egui::Context) {
+        self.hidden = false;
+        self.tray = None; // le drop retire l'icone
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     /// Le telephone actif a-t-il l'application PhoneLink ?
@@ -408,14 +496,47 @@ fn emoji_picker(ui: &mut Ui, target: &mut String) {
 }
 
 impl eframe::App for PhoneApp {
+    // Appele a chaque image, meme quand la fenetre est masquee dans la barre systeme :
+    // c'est ici qu'on surveille l'icone pour rouvrir ou quitter.
+    #[cfg(windows)]
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.tray.is_some() {
+            while let Ok(ev) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+                if ev.id == "quit" {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else if ev.id == "show" {
+                    self.show_window(ctx);
+                }
+            }
+            while let Ok(ev) = tray_icon::TrayIconEvent::receiver().try_recv() {
+                if let tray_icon::TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                } = ev
+                {
+                    self.show_window(ctx);
+                }
+            }
+            if self.hidden {
+                ctx.request_repaint_after(Duration::from_millis(200));
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_secs(1));
 
-        // Bouton X : selon le reglage, reduire la fenetre au lieu de quitter.
+        // Bouton X : selon le reglage, placer PhoneLink dans la barre systeme au lieu de quitter.
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.quitting {
             if lk(&self.cfg).minimize_on_close {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                #[cfg(windows)]
+                {
+                    let ctx = ui.ctx().clone();
+                    self.hide_to_tray(&ctx);
+                }
             }
         }
 
@@ -1951,9 +2072,9 @@ impl PhoneApp {
                 }
                 ui.label(theme::muted("PhoneLink se lance avec Windows et reste prêt à se connecter au téléphone.").size(12.5));
                 ui.add_space(8.0);
-                changed |= ui.checkbox(&mut c.minimize_on_close, t("Réduire la fenêtre au lieu de quitter (bouton X)")).changed();
+                changed |= ui.checkbox(&mut c.minimize_on_close, t("Réduire dans la barre système au lieu de quitter (bouton X)")).changed();
                 if c.minimize_on_close {
-                    ui.label(theme::muted("Le bouton X réduit PhoneLink ; il reste actif en arrière-plan.").size(12.5));
+                    ui.label(theme::muted("Le bouton X place PhoneLink dans la barre système (près de l'horloge) ; cliquez l'icône pour rouvrir.").size(12.5));
                     ui.add_space(4.0);
                     if theme::button(ui, ic::CLOSE, "Quitter PhoneLink", Kind::Secondary).clicked() {
                         self.quitting = true;

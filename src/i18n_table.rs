@@ -222,8 +222,9 @@ fn tbl(fr: &str) -> Option<[&'static str; 5]> {
     "{} notification(s) sur le téléphone" => ["{} notification(s) on the phone","{} notificación(es) en el teléfono","{} Benachrichtigung(en) am Handy","{} notifica/e sul telefono","{} notificação(ões) no telemóvel"],
 
     // ---- demarrage / fermeture
-    "Réduire la fenêtre au lieu de quitter (bouton X)" => ["Minimize the window instead of quitting (X button)","Minimizar la ventana en lugar de salir (botón X)","Fenster minimieren statt beenden (X-Schaltfläche)","Riduci a icona la finestra invece di uscire (pulsante X)","Minimizar a janela em vez de sair (botão X)"],
+    "Réduire dans la barre système au lieu de quitter (bouton X)" => ["Minimize to the system tray instead of quitting (X button)","Minimizar en la bandeja del sistema en lugar de salir (botón X)","In den Infobereich minimieren statt beenden (X-Schaltfläche)","Riduci nell'area di notifica invece di uscire (pulsante X)","Minimizar na bandeja do sistema em vez de sair (botão X)"],
     "Quitter PhoneLink" => ["Quit PhoneLink","Salir de PhoneLink","PhoneLink beenden","Esci da PhoneLink","Sair do PhoneLink"],
+    "Afficher PhoneLink" => ["Show PhoneLink","Mostrar PhoneLink","PhoneLink anzeigen","Mostra PhoneLink","Mostrar o PhoneLink"],
 
     // ---- son des notifications
     "Son des notifications" => ["Notification sound","Sonido de notificaciones","Benachrichtigungston","Suono delle notifiche","Som das notificações"],
