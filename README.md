@@ -6,6 +6,8 @@ online service: everything runs directly over your Wi-Fi, encrypted (TLS).
 - **PC**: a Rust application (egui, tokio, rustls, OpenH264), in `src/`.
 - **Phone**: an Android application written in plain Java, using only the base Android APIs, in `android/`.
 
+**[Download the latest APK](https://github.com/Oxolion/phonelink/releases/latest/download/PhoneLink-compagnon.apk)** (phone companion app) &middot; [all releases](https://github.com/Oxolion/phonelink/releases)
+
 ## Features
 
 | Feature | On the phone |
